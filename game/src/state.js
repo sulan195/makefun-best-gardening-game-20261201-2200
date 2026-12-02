@@ -34,11 +34,13 @@ export const CROPS = {
 
 export const CROP_KEYS = Object.keys(CROPS);
 
+// No emoji icons here: weather is drawn with canvas paths (weatherGlyph
+// in render.js), never with OS emoji characters.
 export const WEATHERS = {
-  sunny: { label: 'Sunny', icon: '☀', water: 0 },
-  cloudy: { label: 'Cloudy', icon: '☁', water: 0 },
-  rain: { label: 'Rain', icon: '🌧', water: 100 },
-  frost: { label: 'Frost night', icon: '❄', water: 0 },
+  sunny: { label: 'Sunny', water: 0 },
+  cloudy: { label: 'Cloudy', water: 0 },
+  rain: { label: 'Rain', water: 100 },
+  frost: { label: 'Frost night', water: 0 },
 };
 
 // Deterministic RNG so simulations and screenshots reproduce exactly.
@@ -315,7 +317,9 @@ export function score(state) {
 }
 
 export function daysLeft(state) {
-  return Math.max(0, SEASON_DAYS - state.day + 1);
+  // Days still to come after today: on Day 22 of 28 the Frost Moon is
+  // 6 days away (days 23–28), not 7.
+  return Math.max(0, SEASON_DAYS - state.day);
 }
 
 export function matureCount(state) {

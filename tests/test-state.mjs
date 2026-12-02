@@ -23,7 +23,7 @@ test('new game starts with 40 coins, day 1, 28-day season, phase play', () => {
   assert.equal(s.day, 1);
   assert.equal(s.phase, 'play');
   assert.equal(s.plots.length, 24);
-  assert.equal(daysLeft(s), 28);
+  assert.equal(daysLeft(s), 27); // day 1: 27 days still to come after today
 });
 
 test('planting consumes a seed and starts growth at stage 0', () => {
