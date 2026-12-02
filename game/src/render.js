@@ -47,16 +47,104 @@ export function plotRect(plotIdx) {
 }
 
 // Where the gardener stands: on the stepping-stone path beside the bed of
-// the hovered plot (row 0 beds → upper path, row 1 → lower path), facing
-// that bed — so the watering can points at the plot being watered instead
-// of floating over a bed it never touches.
+// the hovered plot, at THAT plot's row — so the gardener genuinely MOVES
+// between scenes (upper/lower path, left/right bed) instead of standing at
+// one fixed coordinate in all four frames. Left-column beds → stand on the
+// bed's right edge facing left; right-column beds → left edge facing right.
+// The body spans ~44px across the 16px gap, so the shoulders overlap the
+// bed frames a little — a person standing on a path, not a sticker.
 export function gardenerPos(ui) {
   if (ui.hoverPlot != null) {
+    const r = plotRect(ui.hoverPlot);
     const bed = Math.floor(ui.hoverPlot / 6);
-    const row = Math.floor(bed / 2);
-    return { x: 432, y: row === 0 ? 300 : 520, face: bed % 2 === 0 ? -1 : 1 };
+    const col = bed % 2;
+    const b = bedRect(bed);
+    return {
+      x: col === 0 ? b.x + BED_W + 14 : b.x - 14,
+      y: r.y + r.h - 6,
+      face: col === 0 ? -1 : 1,
+    };
   }
   return { x: 436, y: 478, face: 1 };
+}
+
+// What the gardener holds, from the active tool and the weather — the
+// panel's consistency rule: the hand must match the slot, and nobody
+// waters in the rain. Pure function so the tests can lock it in.
+export function heldItem(tool, weather) {
+  if (tool === 'water') return weather === 'rain' ? 'umbrella' : 'can';
+  if (tool === 'harvest') return 'basket';
+  if (tool && tool.startsWith('seed-')) return 'pouch';
+  if (tool === 'shovel') return 'shovel';
+  if (tool === 'feed') return 'sack';
+  return 'none';
+}
+
+// Sky configuration per weather — pure data so tests can prove cloudy and
+// sunny are different skies (the panel caught 3-market's sky identical to
+// the sunny sunset). Rain: dark slate, no sun, no birds. Cloudy: cool
+// grey-blue overcast, NO sun disc at all, heavier cloud cover, no birds.
+// Sunny: golden hour, sun + halo + birds.
+export function skyConfig(weather) {
+  if (weather === 'rain') {
+    return {
+      stops: [[0, '#6e7c90'], [1, '#49566a']],
+      sun: false, birds: false, clouds: 4, cloudColor: 'rgba(52,62,78,0.9)',
+      title: '#f5e9c8', subtitle: '#e8d9b0',
+    };
+  }
+  if (weather === 'cloudy') {
+    return {
+      stops: [[0, '#b9c0c7'], [0.55, '#9aa5ae'], [1, '#7f8b96']],
+      sun: false, birds: false, clouds: 6, cloudColor: 'rgba(226,232,236,0.9)',
+      title: '#2e2018', subtitle: '#4a3423',
+    };
+  }
+  if (weather === 'frost') {
+    return {
+      stops: [[0, '#b8c8e0'], [1, '#e8d9b0']],
+      sun: false, birds: false, clouds: 3, cloudColor: 'rgba(255,244,220,0.85)',
+      title: '#2e2018', subtitle: '#6b4a2a',
+    };
+  }
+  return {
+    stops: [[0, '#f7c873'], [0.55, '#eda06a'], [1, '#a86a7d']],
+    sun: true, birds: true, clouds: 4, cloudColor: 'rgba(255,244,220,0.85)',
+    title: '#2e2018', subtitle: '#6b4a2a',
+  };
+}
+
+// HUD panel layout — one source of truth for the three right-hand cards, so
+// the tests can prove the forecast strip and the footers clear the calendar
+// cells and the panel frames. Total budget y 108..632 (belt starts 640):
+// calendar 108..326 (h 218), inventory 336..476 (h 140), market 486..632
+// (h 146); footers sit 22px above each panel's bottom edge, clear of the
+// rivets (which sit 12px above the bottom edge) and of the frame.
+export function hudPanels() {
+  const x = HUD.x, w = HUD.w;
+  return {
+    calendar: { x, y: HUD.y, w, h: 218 },
+    inventory: { x, y: HUD.y + 228, w, h: 140 },
+    market: { x, y: HUD.y + 378, w, h: 146 },
+  };
+}
+
+// Trader Bramble's cart, parked fully INSIDE empty plot 9 (bed 2, bottom
+// row, left column) — the market scene leaves that furrow empty for it, so
+// the cart never cuts a bed frame or covers a plant. The returned rect is
+// the FULL drawn extent (trader's hat above the awning to the wheels below)
+// so the tests can prove the whole cart stays inside the plot.
+export function traderCartRect() {
+  const r = plotRect(9);
+  return { x: r.x + 12, y: r.y, w: 78, h: 97 };
+}
+
+// Cart origin (awning top-left) for the drawing code — the figure's hat
+// starts exactly at the plot's top edge and the wheels end 5px above its
+// bottom edge.
+export function traderCartOrigin() {
+  const r = plotRect(9);
+  return { x: r.x + 12, y: r.y + 38 };
 }
 
 function mulberry(seed) {
@@ -208,27 +296,27 @@ function weatherGlyph(ctx, kind, x, y, s) {
 }
 
 function drawSky(ctx, time, weather, heavy) {
+  const cfg = skyConfig(weather);
   const g = ctx.createLinearGradient(0, 0, 0, 120);
-  if (weather === 'rain') { g.addColorStop(0, '#6e7c90'); g.addColorStop(1, '#49566a'); }
-  else if (weather === 'cloudy') { g.addColorStop(0, '#d8cfae'); g.addColorStop(0.6, '#b9c0c4'); g.addColorStop(1, '#9fb0a4'); }
-  else if (weather === 'frost') { g.addColorStop(0, '#b8c8e0'); g.addColorStop(1, '#e8d9b0'); }
-  else { g.addColorStop(0, '#f7c873'); g.addColorStop(0.55, '#eda06a'); g.addColorStop(1, '#a86a7d'); }
+  for (const [stop, color] of cfg.stops) g.addColorStop(stop, color);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, 120);
-  // Sun with halo (hidden under rain clouds, pale under cloud).
+  // Sun with halo — sunny only. Cloudy days have NO sun disc at all (the
+  // old cloudy sky kept the pale sun and read as a sunny sunset); rain
+  // hides it behind the storm clouds.
   const sx = 1140, sy = 52;
-  if (weather !== 'rain') {
+  if (cfg.sun) {
     const halo = ctx.createRadialGradient(sx, sy, 4, sx, sy, 60);
-    halo.addColorStop(0, weather === 'cloudy' ? 'rgba(255,236,170,0.45)' : 'rgba(255,236,170,0.95)');
+    halo.addColorStop(0, 'rgba(255,236,170,0.95)');
     halo.addColorStop(1, 'rgba(255,236,170,0)');
     ctx.fillStyle = halo;
     ctx.fillRect(sx - 60, sy - 60, 120, 120);
-    ctx.fillStyle = weather === 'cloudy' ? '#f2e2a8' : '#ffedb0';
+    ctx.fillStyle = '#ffedb0';
     ctx.beginPath(); ctx.arc(sx, sy, 24, 0, Math.PI * 2); ctx.fill();
   }
-  // Drifting clouds — dark and low under rain, pale otherwise.
-  ctx.fillStyle = weather === 'rain' ? 'rgba(52,62,78,0.9)' : 'rgba(255,244,220,0.85)';
-  for (let i = 0; i < 4; i++) {
+  // Drifting clouds — low and dark under rain, pale and many under cloud.
+  ctx.fillStyle = cfg.cloudColor;
+  for (let i = 0; i < cfg.clouds; i++) {
     const cx = ((time * 0.008 + i * 340) % 1400) - 60;
     const cy = 26 + i * 18;
     ctx.beginPath();
@@ -236,8 +324,8 @@ function drawSky(ctx, time, weather, heavy) {
     ctx.ellipse(cx + 30, cy + 4, 38, 11, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Birds (not in rain).
-  if (weather !== 'rain') {
+  // Birds — sunny mornings only, never in cloud or rain.
+  if (cfg.birds) {
     ctx.strokeStyle = 'rgba(60,40,30,0.7)';
     ctx.lineWidth = 1.6;
     for (let i = 0; i < 3; i++) {
@@ -260,12 +348,13 @@ function drawSky(ctx, time, weather, heavy) {
       ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 6, ry + 16); ctx.stroke();
     }
   }
-  // Title banner.
-  ctx.fillStyle = '#2e2018';
+  // Title banner — pale parchment on dark storm skies (the old dark-brown
+  // title vanished against the rain sky), dark walnut on bright skies.
+  ctx.fillStyle = cfg.title;
   ctx.font = 'bold 26px Georgia, serif';
   ctx.textAlign = 'left';
   ctx.fillText('Mallowmere', 28, 44);
-  ctx.fillStyle = '#6b4a2a';
+  ctx.fillStyle = cfg.subtitle;
   ctx.font = 'italic 13px Georgia, serif';
   ctx.fillText('a garden before the Frost Moon', 28, 64);
 }
@@ -673,14 +762,21 @@ function drawPlant(ctx, plot, plotIdx, rect, time) {
   }
 }
 
-function drawGardener(ctx, ui, time) {
+function drawGardener(ctx, state, ui, time) {
   // The gardener stands on the stepping-stone path beside the hovered bed,
-  // facing it, can in hand — never on top of a bed, so no plant or label is
-  // ever covered. Face, two arms, boots: a person, not a stick figure.
+  // facing it — never on top of a bed, so no plant or label is ever
+  // covered. Face, two arms, boots: a person, not a stick figure.
+  // The HAND matches the active tool (heldItem): a can only when watering
+  // on a dry day, a basket for harvest, a seed pouch for planting, a
+  // shovel, a compost sack — and an umbrella in the rain, when nobody
+  // waters a garden that is already soaked.
   const pos = gardenerPos(ui);
   const face = pos.face;
   const x = pos.x, y = pos.y;
+  const held = heldItem(ui.tool, state.weather);
   const bob = Math.sin(time * 0.002) * 1.5;
+  // Front-hand position per held item (umbrella: raised overhead).
+  const hand = held === 'umbrella' ? { x: 16, y: -58 } : { x: 22, y: -34 };
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(face, 1);
@@ -724,29 +820,95 @@ function drawGardener(ctx, ui, time) {
   ctx.beginPath(); ctx.arc(0, -68 + bob, 8, Math.PI, 0); ctx.fill();
   ctx.fillStyle = '#7a4a3a';
   ctx.fillRect(-8, -68 + bob, 16, 2.5);
-  // Front arm: sleeve to the hand gripping the can's handle.
+  // Front arm: sleeve to the hand gripping the held item.
   ctx.strokeStyle = '#7a4a3a'; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.moveTo(8, -44 + bob); ctx.lineTo(22, -34 + bob); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, -44 + bob); ctx.lineTo(hand.x, hand.y + bob); ctx.stroke();
   ctx.fillStyle = '#e8b98a';
-  ctx.beginPath(); ctx.arc(22, -34 + bob, 3.5, 0, Math.PI * 2); ctx.fill();
-  // Watering can: handle from the hand, body, spout + rose head.
-  ctx.strokeStyle = '#4a6570'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(20, -38 + bob, 7, -Math.PI * 0.6, Math.PI * 0.4); ctx.stroke();
-  ctx.fillStyle = '#5d7d8a';
-  roundRect(ctx, 18, -40 + bob, 20, 14, 4); ctx.fill();
-  ctx.strokeStyle = '#4a6570'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(38, -36 + bob); ctx.lineTo(48, -28 + bob); ctx.stroke();
-  ctx.fillStyle = '#7fa8b8';
-  ctx.beginPath(); ctx.arc(49, -27 + bob, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#4a6570';
-  for (const [hx, hy] of [[48, -28], [50, -26], [49, -29]]) {
-    ctx.beginPath(); ctx.arc(hx, hy + bob, 0.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(hand.x, hand.y + bob, 3.5, 0, Math.PI * 2); ctx.fill();
+  // ---- Held item, drawn at the hand ----
+  if (held === 'can') {
+    // Watering can: handle from the hand, body, spout + rose head.
+    ctx.strokeStyle = '#4a6570'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(20, -38 + bob, 7, -Math.PI * 0.6, Math.PI * 0.4); ctx.stroke();
+    ctx.fillStyle = '#5d7d8a';
+    roundRect(ctx, 18, -40 + bob, 20, 14, 4); ctx.fill();
+    ctx.strokeStyle = '#4a6570'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(38, -36 + bob); ctx.lineTo(48, -28 + bob); ctx.stroke();
+    ctx.fillStyle = '#7fa8b8';
+    ctx.beginPath(); ctx.arc(49, -27 + bob, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4a6570';
+    for (const [hx, hy] of [[48, -28], [50, -26], [49, -29]]) {
+      ctx.beginPath(); ctx.arc(hx, hy + bob, 0.8, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (held === 'basket') {
+    // Harvest basket at the hip: woven body, handle, produce peeking out.
+    ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(24, -26 + bob, 10, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#8a5a2a';
+    ctx.beginPath();
+    ctx.moveTo(12, -26 + bob); ctx.lineTo(36, -26 + bob);
+    ctx.lineTo(32, -10 + bob); ctx.lineTo(16, -10 + bob);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#5d3a2a'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(13, -20 + bob); ctx.lineTo(35, -20 + bob); ctx.stroke();
+    ctx.fillStyle = '#f2c230';
+    ctx.beginPath(); ctx.arc(19, -28 + bob, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7a3fa0';
+    ctx.beginPath(); ctx.arc(27, -29 + bob, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#d84a1e';
+    ctx.beginPath(); ctx.moveTo(33, -32 + bob); ctx.lineTo(30, -25 + bob); ctx.lineTo(36, -25 + bob); ctx.closePath(); ctx.fill();
+  } else if (held === 'pouch') {
+    // Seed pouch: tied cloth sack in the fist, knot + strings on top.
+    ctx.fillStyle = '#c9a86a';
+    ctx.beginPath(); ctx.ellipse(24, -26 + bob, 8, 9, 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#8a6b3a'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(24, -26 + bob, 8, 9, 0.2, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#5d3a2a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(20, -33 + bob); ctx.lineTo(28, -33 + bob); ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(22, -33 + bob); ctx.lineTo(20, -38 + bob); ctx.moveTo(26, -33 + bob); ctx.lineTo(28, -38 + bob); ctx.stroke();
+    ctx.fillStyle = '#7fae4c';
+    ctx.beginPath(); ctx.arc(24, -38 + bob, 2, 0, Math.PI * 2); ctx.fill();
+  } else if (held === 'shovel') {
+    // Shovel: shaft from the fist diagonally to the ground, blade at the tip.
+    ctx.strokeStyle = '#8a5a2a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(22, -34 + bob); ctx.lineTo(38, 2); ctx.stroke();
+    ctx.fillStyle = '#c8ccd2';
+    ctx.beginPath(); ctx.moveTo(38, 2); ctx.lineTo(33, 12); ctx.lineTo(43, 12); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#8a8f96'; ctx.lineWidth = 1; ctx.stroke();
+  } else if (held === 'sack') {
+    // Compost sack: lumpy brown sack in the fist, a green sprout on top.
+    ctx.fillStyle = '#6b4423';
+    ctx.beginPath(); ctx.ellipse(24, -24 + bob, 9, 10, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(24, -24 + bob, 9, 10, -0.2, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#4a7a2e'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(24, -33 + bob); ctx.lineTo(22, -38 + bob); ctx.moveTo(24, -33 + bob); ctx.lineTo(27, -38 + bob); ctx.stroke();
+  } else if (held === 'umbrella') {
+    // Umbrella overhead in the rain: shaft from the raised fist, deep-red
+    // canopy with cream panels and a brass tip — unmistakably NOT a can.
+    ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(hand.x, hand.y + bob); ctx.lineTo(2, -96 + bob); ctx.stroke();
+    ctx.fillStyle = '#a83a2a';
+    ctx.beginPath();
+    ctx.moveTo(-26, -84 + bob);
+    ctx.quadraticCurveTo(0, -114 + bob, 26, -84 + bob);
+    ctx.quadraticCurveTo(13, -80 + bob, 0, -84 + bob);
+    ctx.quadraticCurveTo(-13, -80 + bob, -26, -84 + bob);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(245,233,200,0.85)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, -112 + bob); ctx.lineTo(0, -84 + bob); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-13, -100 + bob); ctx.lineTo(-8, -84 + bob); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(13, -100 + bob); ctx.lineTo(8, -84 + bob); ctx.stroke();
+    ctx.fillStyle = '#c9a227';
+    ctx.beginPath(); ctx.arc(0, -113 + bob, 2.5, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 
-  // Watering geometry: when the can is the active tool and a plot is
-  // hovered, a stream of droplets arcs from the spout to that plot's soil.
-  if (ui.tool === 'water' && ui.hoverPlot != null) {
+  // Watering geometry: ONLY when the can is actually in hand and a plot is
+  // hovered — never in the rain (the gardener holds an umbrella then), and
+  // the stream lands on the plot beside the gardener, not 1.5 plots away.
+  if (held === 'can' && ui.hoverPlot != null) {
     const r = plotRect(ui.hoverPlot);
     const tx = r.x + r.w / 2, ty = r.y + r.h - 12;
     const sx = x + face * 49, sy = y - 27 + bob;
@@ -801,16 +963,18 @@ function drawProps(ctx, state, ui, time) {
     ctx.fillRect(bx - 2, by - 3, 4, 2);
     ctx.fillStyle = '#2a2018';
   }
-  // Stepping-stone path between beds.
+  // Stepping-stone path between beds — small stones centred in the 16px
+  // gap (x 424..440), so they never sit on a bed frame or a BED label.
   ctx.fillStyle = '#b8a888';
   for (let i = 0; i < 5; i++) {
-    ctx.beginPath(); ctx.ellipse(440 + (i % 2) * 10, 380 + i * 52, 14, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(432 + (i % 2) * 4 - 2, 380 + i * 52, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
   }
-  // Trader Bramble's cart, parked on the path when he visits: striped
-  // awning, seed sacks, spoked wheels. (The market scene leaves the plot
-  // beside it an empty furrow so the cart never covers a plant.)
+  // Trader Bramble's cart, parked on the empty furrow of plot 9 (see
+  // traderCartOrigin): striped awning, seed sacks, spoked wheels, and the
+  // trader himself behind it — the whole cart stays inside that one plot,
+  // so it never cuts a bed frame or covers a plant.
   if (state.trader) {
-    const cx0 = 396, cy0 = 528;
+    const { x: cx0, y: cy0 } = traderCartOrigin();
     // Awning: red-and-cream stripes.
     for (let i = 0; i < 5; i++) {
       ctx.fillStyle = i % 2 === 0 ? '#b03a2a' : '#f5e9c8';
@@ -878,7 +1042,7 @@ function drawProps(ctx, state, ui, time) {
 }
 
 function drawCalendar(ctx, state) {
-  const x = HUD.x, y = HUD.y, w = HUD.w, h = 208;
+  const { x, y, w, h } = hudPanels().calendar;
   woodPanel(ctx, x, y, w, h, 'Season Calendar — Spring');
   ctx.fillStyle = '#f5e9c8';
   ctx.font = '13px Georgia, serif'; ctx.textAlign = 'left';
@@ -888,8 +1052,9 @@ function drawCalendar(ctx, state) {
   roundRect(ctx, x + 18, y + 60, w - 36, 10, 5); ctx.fill();
   ctx.fillStyle = '#7fa8d8';
   roundRect(ctx, x + 18, y + 60, (w - 36) * (state.day / SEASON_DAYS), 10, 5); ctx.fill();
-  // 28 day cells, 7 per row.
-  const cw = 44, ch = 24, gx = x + 18, gy = y + 82;
+  // 28 day cells, 7 per row — raised 4px so the forecast strip below them
+  // gets real breathing room (the old strip touched cell "22").
+  const cw = 44, ch = 24, gx = x + 18, gy = y + 78;
   for (let d = 1; d <= SEASON_DAYS; d++) {
     const cx = gx + ((d - 1) % 7) * (cw + 5);
     const cy = gy + Math.floor((d - 1) / 7) * (ch + 4);
@@ -905,18 +1070,21 @@ function drawCalendar(ctx, state) {
   // corner of the last cell — never on top of the day number.
   const lx = gx + 6 * (cw + 5), ly = gy + 3 * (ch + 4);
   weatherGlyph(ctx, 'frost', lx + cw - 9, ly + 8, 5);
-  // Forecast strip: words + one drawn glyph, never emoji.
+  // Forecast strip: words + one drawn glyph, never emoji. The glyph centre
+  // sits 12px below the last cell row and the text baseline 16px above the
+  // panel's bottom edge — clear of cell "22", the frame and the rivets
+  // (the glyph's left edge stays 2px right of the bottom-left rivet).
   const label = { sunny: 'Sunny', cloudy: 'Cloudy', rain: 'Rain', frost: 'Frost' };
-  weatherGlyph(ctx, state.weather, x + 24, y + h - 17, 7);
+  weatherGlyph(ctx, state.weather, x + 24, y + h - 20, 7);
   ctx.fillStyle = '#f5e9c8';
   ctx.font = '12px Georgia, serif'; ctx.textAlign = 'left';
-  ctx.fillText(`Today: ${label[state.weather]}   Next: ${state.forecast.slice(1).map((f) => label[f]).join(' · ')}`, x + 38, y + h - 12);
+  ctx.fillText(`Today: ${label[state.weather]}   Next: ${state.forecast.slice(1).map((f) => label[f]).join(' · ')}`, x + 38, y + h - 16);
 }
 
 function drawInventory(ctx, state) {
-  const x = HUD.x, y = HUD.y + 220, w = HUD.w, h = 140;
+  const { x, y, w, h } = hudPanels().inventory;
   woodPanel(ctx, x, y, w, h, 'Seed & Harvest Inventory');
-  let cy = y + 56;
+  let cy = y + 48;
   for (const key of CROP_KEYS) {
     const crop = CROPS[key];
     ctx.fillStyle = '#f5e9c8';
@@ -929,15 +1097,17 @@ function drawInventory(ctx, state) {
     ctx.fillText(`seeds ×${state.seeds[key]}`, x + 164, cy);
     ctx.textAlign = 'right';
     ctx.fillText(`harvested ×${state.harvest[key]}`, x + w - 18, cy);
-    cy += 20;
+    cy += 17;
   }
+  // Footer 22px above the bottom edge — clear of the frame and the rivets
+  // (the old y+h-12 sat exactly on the rivet line).
   ctx.fillStyle = '#c9a227';
   ctx.font = '12px Georgia, serif'; ctx.textAlign = 'left';
-  ctx.fillText(`Compost ×${state.compost}  ·  Bees helped ×${state.bees}`, x + 18, y + h - 12);
+  ctx.fillText(`Compost ×${state.compost}  ·  Bees helped ×${state.bees}`, x + 18, y + h - 22);
 }
 
 function drawMarket(ctx, state) {
-  const x = HUD.x, y = HUD.y + 372, w = HUD.w, h = 152;
+  const { x, y, w, h } = hudPanels().market;
   woodPanel(ctx, x, y, w, h, 'Market Stall');
   // Drawn coin: a gold disc with a 'c', not an emoji.
   ctx.fillStyle = '#f2c230';
@@ -956,20 +1126,21 @@ function drawMarket(ctx, state) {
   roundRect(ctx, x + 18, y + 70, w - 36, 12, 6); ctx.fill();
   ctx.fillStyle = state.coins >= GOAL_COINS ? '#7fae4c' : '#f2c230';
   roundRect(ctx, x + 18, y + 70, (w - 36) * Math.min(1, state.coins / GOAL_COINS), 12, 6); ctx.fill();
-  let cy = y + 106;
+  // Prices on ONE line (11px) so the footer below has room: the old two
+  // lines pushed the footer onto the frame.
   const parts = CROP_KEYS.map((k) => `${CROPS[k].name} ${sellValue(state, k)}c`);
   ctx.fillStyle = '#f5e9c8';
-  ctx.font = '12px Georgia, serif'; ctx.textAlign = 'left';
-  ctx.fillText(parts.slice(0, 2).join('   ·   '), x + 18, cy);
-  ctx.fillText(parts.slice(2).join('   ·   '), x + 18, cy + 18);
+  ctx.font = '11px Georgia, serif'; ctx.textAlign = 'left';
+  ctx.fillText(parts.join('   ·   '), x + 18, y + 102);
+  // Footer 22px above the bottom edge, clear of the frame and rivets.
   if (state.trader) {
     ctx.fillStyle = '#f2c230';
     ctx.font = 'bold 12px Georgia, serif';
-    ctx.fillText(`Trader Bramble: ${CROPS[state.trader.crop].name} seeds 40% off ×${state.trader.stock}`, x + 18, y + h - 12);
+    ctx.fillText(`Trader Bramble: ${CROPS[state.trader.crop].name} seeds 40% off ×${state.trader.stock}`, x + 18, y + h - 22);
   } else {
     ctx.fillStyle = '#b8a888';
     ctx.font = '12px Georgia, serif';
-    ctx.fillText('Buy seeds: pick a seed (2–5) + press B.', x + 18, y + h - 12);
+    ctx.fillText('Buy seeds: pick a seed (2–5) + press B.', x + 18, y + h - 22);
   }
 }
 
@@ -1082,12 +1253,28 @@ function drawFx(ctx, fx, time) {
   for (const t of fx.texts) {
     const age = (time - t.born) / t.life;
     if (age >= 1) continue;
+    // Coin popups are SHORT gold pills with a dark outline — readable on
+    // any soil, and clamped inside their plot so the float can never carry
+    // them onto the fence, a frame or a neighbouring plant. A text with a
+    // `clamp` rect stays inside it (the old free-floating '+55c Moonmelon!'
+    // drifted over the pepper bush and the fence).
     ctx.globalAlpha = 1 - age;
+    ctx.font = 'bold 13px Georgia, serif';
+    const tw = ctx.measureText(t.text).width + 14;
+    let px = t.x;
+    let py = t.y - age * 34;
+    if (t.clamp) {
+      const c = t.clamp;
+      px = Math.max(c.x + tw / 2 + 2, Math.min(px, c.x + c.w - tw / 2 - 2));
+      py = Math.max(c.y + 9, Math.min(py, c.y + c.h - 9));
+    }
     ctx.fillStyle = '#f2c230';
-    ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(20,10,0,0.8)'; ctx.lineWidth = 3;
-    ctx.strokeText(t.text, t.x, t.y - age * 34);
-    ctx.fillText(t.text, t.x, t.y - age * 34);
+    roundRect(ctx, px - tw / 2, py - 9, tw, 18, 9); ctx.fill();
+    ctx.strokeStyle = '#2e2018'; ctx.lineWidth = 1;
+    roundRect(ctx, px - tw / 2, py - 9, tw, 18, 9); ctx.stroke();
+    ctx.fillStyle = '#2e2018';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.text, px, py + 4.5);
     ctx.globalAlpha = 1;
   }
 }
@@ -1143,7 +1330,7 @@ export function draw(ctx, state, ui, fx, time) {
   drawProps(ctx, state, ui, time);
   // Bed labels after the soil patches, so no corner plot covers them.
   for (let b = 0; b < 4; b++) drawBedLabel(ctx, b);
-  drawGardener(ctx, ui, time);
+  drawGardener(ctx, state, ui, time);
   drawCalendar(ctx, state);
   drawInventory(ctx, state);
   drawMarket(ctx, state);
