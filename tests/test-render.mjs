@@ -9,12 +9,17 @@
 // no watering in the rain, bees strictly increasing, the trader cart fully
 // inside empty plot 9, a cloudy sky that is not a sunny sunset, and HUD
 // footers clear of the calendar cells and the panel frames.
+// R3 depth pass (takeover sesi utama, 3 Des 2026) supersedes the cart
+// tests: the trader's stall now stands at the gate, intersecting NO plot,
+// plot 9 is planted again, harvest popups sit on just-picked furrows
+// (never on a plant still showing its fruit), and the cover's plants stand
+// mostly past the sprout stage.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { plotRect, gardenerPos, heldItem, skyConfig, hudPanels, traderCartRect, BELT } from '../game/src/render.js';
+import { plotRect, gardenerPos, heldItem, skyConfig, hudPanels, traderStallRect, BELT } from '../game/src/render.js';
 import { shotState } from '../game/src/shots.js';
-import { daysLeft, isMature, growingCount } from '../game/src/state.js';
+import { daysLeft, isMature, growingCount, cropStage } from '../game/src/state.js';
 
 test('daysLeft counts days after today: day 22 of 28 is 6, not 7', () => {
   const { state } = shotState('rain');
@@ -38,24 +43,39 @@ test('the four scenes are different gardens, not one frozen state', () => {
   assert.deepEqual(weathers, ['sunny', 'sunny', 'cloudy', 'rain']);
 });
 
-test('harvest popups are short pills clamped inside the mature plots', () => {
+test('harvest popups sit on just-picked furrows, never on an unpicked plant', () => {
   const { state, fx } = shotState('harvest');
-  const moon = fx.texts.find((t) => t.text === '+55c');
-  const r11 = plotRect(11);
-  assert.ok(moon, 'moonmelon popup exists');
-  assert.ok(moon.clamp, 'popup carries a clamp rect');
-  assert.ok(moon.x >= r11.x && moon.x <= r11.x + r11.w, 'popup x inside plot 11');
-  assert.ok(moon.y >= r11.y && moon.y <= r11.y + r11.h, 'popup y inside plot 11');
-  assert.ok(moon.clamp.x >= r11.x && moon.clamp.x + moon.clamp.w <= r11.x + r11.w, 'clamp inside plot 11');
-  assert.ok(moon.clamp.y >= r11.y && moon.clamp.y + moon.clamp.h <= r11.y + r11.h, 'clamp inside plot 11');
-  assert.equal(isMature(state.plots[11]), true, 'plot 11 moonmelon is actually mature');
+  // R3: a coin popup marks a pick that ALREADY happened — the plot under
+  // it must be an empty furrow. (R2 stacked the pills under ★ RIPE labels
+  // on plants still carrying their fruit; both panels failed the logic.)
+  const cases = [['+55c', 17], ['+26c', 14]];
+  for (const [label, idx] of cases) {
+    const pop = fx.texts.find((t) => t.text === label);
+    const r = plotRect(idx);
+    assert.ok(pop, `${label} popup exists`);
+    assert.ok(pop.clamp, 'popup carries a clamp rect');
+    assert.ok(pop.x >= r.x && pop.x <= r.x + r.w, `${label} x inside plot ${idx}`);
+    assert.ok(pop.y >= r.y && pop.y <= r.y + r.h, `${label} y inside plot ${idx}`);
+    assert.ok(pop.clamp.x >= r.x && pop.clamp.x + pop.clamp.w <= r.x + r.w, `${label} clamp inside plot ${idx}`);
+    assert.ok(pop.clamp.y >= r.y && pop.clamp.y + pop.clamp.h <= r.y + r.h, `${label} clamp inside plot ${idx}`);
+    assert.equal(state.plots[idx].crop, null, `plot ${idx} under ${label} is a picked, empty furrow`);
+  }
+  // No popup anywhere in the scene floats over a plot whose plant is
+  // still standing mature (the R2 contradiction, checked exhaustively).
+  for (const t of fx.texts) {
+    const cx = t.clamp.x + t.clamp.w / 2, cy = t.clamp.y + t.clamp.h / 2;
+    for (let i = 0; i < 24; i++) {
+      const r = plotRect(i);
+      if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) {
+        assert.ok(!isMature(state.plots[i]), `popup ${t.text} must not sit on mature plot ${i}`);
+      }
+    }
+  }
+  // The ripe moonmelon and pepper the R2 popups used to cover still stand
+  // unpicked elsewhere in the scene — abundance without contradiction.
+  assert.equal(isMature(state.plots[11]), true, 'plot 11 moonmelon is mature');
   assert.equal(state.plots[11].crop, 'moonmelon');
-  const pep = fx.texts.find((t) => t.text === '+26c');
-  const r8 = plotRect(8);
-  assert.ok(pep, 'pepper popup exists');
-  assert.ok(pep.x >= r8.x && pep.x <= r8.x + r8.w, 'pepper popup x inside plot 8');
-  assert.ok(pep.clamp.y >= r8.y && pep.clamp.y + pep.clamp.h <= r8.y + r8.h, 'pepper clamp inside plot 8');
-  assert.equal(isMature(state.plots[8]), true, 'plot 8 pepper is actually mature');
+  assert.equal(isMature(state.plots[8]), true, 'plot 8 pepper is mature');
   // Harvested furrows stay visibly empty.
   for (const empty of [14, 17, 20]) assert.equal(state.plots[empty].crop, null, `plot ${empty} is an empty furrow`);
 });
@@ -71,6 +91,17 @@ test('cover is lush: watering fills at least 65% of plots, spread over beds', ()
   // Multi-stage: at least three distinct growth stages on the cover.
   const stages = new Set(state.plots.filter((p) => p.crop).map((p) => Math.min(3, Math.floor(Math.min(1, p.age / { sunbean: 3, dewberry: 4, pepper: 5, moonmelon: 7 }[p.crop]) * 4))));
   assert.ok(stages.size >= 3, `cover needs >=3 growth stages, got ${[...stages]}`);
+});
+
+test('R3 cover: most plants stand past the sprout stage', () => {
+  const { state } = shotState('watering');
+  const planted = state.plots.filter((p) => p.crop);
+  const pastSprout = planted.filter((p) => cropStage(p) >= 2);
+  // R2's cover had 7 of 17 plants as barely-visible sprouts; R3 staging
+  // raises the ages so at most a couple of plants are still tiny.
+  assert.ok(pastSprout.length >= planted.length - 2, `cover plants past sprout stage: ${pastSprout.length}/${planted.length}`);
+  const sprouts = planted.filter((p) => cropStage(p) <= 1);
+  assert.ok(sprouts.length <= 2, `cover keeps at most 2 small plants, got ${sprouts.length}`);
 });
 
 test('gardener stands at a different spot in every scene', () => {
@@ -124,11 +155,20 @@ test('cloudy sky is not a sunny sunset: no sun, grey-blue stops', () => {
   assert.equal(skyConfig('sunny').title, '#2e2018');
 });
 
-test('trader cart sits fully inside empty plot 9', () => {
-  const cart = traderCartRect();
-  const r9 = plotRect(9);
-  assert.ok(cart.x >= r9.x && cart.x + cart.w <= r9.x + r9.w, 'cart x inside plot 9');
-  assert.ok(cart.y >= r9.y && cart.y + cart.h <= r9.y + r9.h, 'cart y inside plot 9');
+test('trader stall stands at the gate, intersecting no plot at all', () => {
+  const stall = traderStallRect();
+  // R3: the stall left the garden entirely — it stands on the horizon
+  // behind the top fence, so its full extent (hat to wheels) must clear
+  // every one of the 24 planting plots.
+  for (let i = 0; i < 24; i++) {
+    const r = plotRect(i);
+    const overlap = stall.x < r.x + r.w && stall.x + stall.w > r.x && stall.y < r.y + r.h && stall.y + stall.h > r.y;
+    assert.ok(!overlap, `stall must not intersect plot ${i}`);
+  }
+  // And it really is up at the horizon: its base sits at the fence line,
+  // above the first bed row.
+  assert.ok(stall.y + stall.h >= 92 && stall.y + stall.h <= 108, `stall base at the horizon, got ${stall.y + stall.h}`);
+  assert.ok(stall.y + stall.h <= plotRect(0).y, 'stall ends above the first plot row');
 });
 
 test('HUD: forecast strip clears cell 22, footers clear frames and rivets', () => {
@@ -188,11 +228,13 @@ test('rain scene is soaked: every planted plot is wet', () => {
   assert.equal(state.weather, 'rain');
 });
 
-test('market scene parks the trader cart inside the empty furrow', () => {
+test('market scene: trader present, plot 9 planted again', () => {
   const { state } = shotState('market');
   assert.ok(state.trader, 'trader present');
   assert.equal(state.trader.crop, 'moonmelon');
-  assert.equal(state.plots[9].crop, null, 'plot 9 empty so the cart covers no plant');
+  // R3: with the stall at the gate, no furrow is sacrificed to the cart.
+  assert.equal(state.plots[9].crop, 'moonmelon', 'plot 9 grows again');
+  assert.equal(growingCount(state), 24, 'market garden is fully planted');
   assert.equal(state.weather, 'cloudy');
 });
 

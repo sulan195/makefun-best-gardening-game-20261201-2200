@@ -3,6 +3,15 @@
 // game loads nothing over the network. Art direction: golden-hour painterly —
 // terracotta loam, layered leaf greens, walnut-and-brass UI, Georgia serif.
 //
+// R3 depth pass (takeover sesi utama, 3 Des 2026): textured grass and soil
+// (tone patches, furrows, grain, wet sheen), layered plant/gardener shading,
+// per-scene atmospheric lighting (warm sun wash, jade moonmelon glow on wet
+// soil), a full stepping-stone cross path, and Trader Bramble's stall moved
+// OUT of plot 9 to a gate stall on the horizon behind the fence — his head
+// can no longer pierce a bed divider or vanish into a bush. Render only:
+// state.js and sim.js are untouched, so the gameplay simulation is
+// byte-identical to the R2 baseline.
+//
 // Rework (slot 3, cycle 20261202-1528): per-species botanical silhouettes
 // (a sunbean is a tall stalk with hanging pods, a dewberry an arching cane,
 // a pepper a compact bush with red cones, a moonmelon a trailing vine with
@@ -129,22 +138,20 @@ export function hudPanels() {
   };
 }
 
-// Trader Bramble's cart, parked fully INSIDE empty plot 9 (bed 2, bottom
-// row, left column) — the market scene leaves that furrow empty for it, so
-// the cart never cuts a bed frame or covers a plant. The returned rect is
-// the FULL drawn extent (trader's hat above the awning to the wheels below)
-// so the tests can prove the whole cart stays inside the plot.
-export function traderCartRect() {
-  const r = plotRect(9);
-  return { x: r.x + 12, y: r.y, w: 78, h: 97 };
+// Trader Bramble's stall stands at the garden GATE, on the horizon behind
+// the top fence — a dedicated market spot OUTSIDE every planting plot (R2
+// parked the cart inside plot 9, where the trader's head pierced the bed
+// divider and vanished into the pepper bush above; both panels failed it).
+// The returned rect is the FULL drawn extent (the trader's hat at the top
+// to the cart wheels at the horizon line) so the tests can prove the stall
+// intersects no plot rect at all.
+export function traderStallRect() {
+  return { x: 566, y: 4, w: 168, h: 98 };
 }
 
-// Cart origin (awning top-left) for the drawing code — the figure's hat
-// starts exactly at the plot's top edge and the wheels end 5px above its
-// bottom edge.
-export function traderCartOrigin() {
-  const r = plotRect(9);
-  return { x: r.x + 12, y: r.y + 38 };
+// Stall origin (awning top-left) for the drawing code.
+export function traderStallOrigin() {
+  return { x: 578, y: 26 };
 }
 
 function mulberry(seed) {
@@ -172,6 +179,31 @@ const grassTufts = (() => {
   return pts;
 })();
 
+// R3 ground texture: broad tone patches (sun-worn and lush areas), a dense
+// field of short grass blades, and clover/flower drifts — all deterministic
+// so the ground reads as living turf, not one flat green fill. Points are
+// in unit space and mapped onto the ground band by drawGround.
+const groundPatches = (() => {
+  const rng = mulberry(101);
+  const pts = [];
+  for (let i = 0; i < 26; i++) pts.push({ x: rng(), y: rng(), rx: 60 + rng() * 130, ry: 22 + rng() * 40, warm: rng() < 0.5 });
+  return pts;
+})();
+
+const grassBlades = (() => {
+  const rng = mulberry(57);
+  const pts = [];
+  for (let i = 0; i < 420; i++) pts.push({ x: rng(), y: rng(), h: 4 + rng() * 6, lean: (rng() - 0.5) * 5, dark: rng() < 0.5 });
+  return pts;
+})();
+
+const cloverDrifts = (() => {
+  const rng = mulberry(83);
+  const pts = [];
+  for (let i = 0; i < 130; i++) pts.push({ x: rng(), y: rng(), r: 1 + rng() * 1.8, flower: rng() < 0.22 });
+  return pts;
+})();
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -190,16 +222,23 @@ function shade(hex, amt) {
   return `rgb(${r},${g},${b})`;
 }
 
-// One leaf: an ellipse rotated to its angle, dark-veined.
+// One leaf: an ellipse rotated to its angle, dark-veined, with a pale
+// sheen across its upper half and a shaded lower rim — layered shading,
+// not a single flat fill (R3 depth pass).
 function leafAt(ctx, x, y, rx, ry, angle, fill) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.fillStyle = fill;
   ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,235,0.20)';
+  ctx.beginPath(); ctx.ellipse(-rx * 0.18, -ry * 0.34, rx * 0.62, ry * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(10,30,8,0.20)';
+  ctx.beginPath(); ctx.ellipse(rx * 0.14, ry * 0.42, rx * 0.66, ry * 0.34, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = 'rgba(20,40,12,0.5)';
   ctx.lineWidth = 1;
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-rx * 0.8, 0); ctx.lineTo(rx * 0.8, 0); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
 }
 
@@ -366,6 +405,33 @@ function drawGround(ctx, time) {
   g.addColorStop(1, '#55703a');
   ctx.fillStyle = g;
   ctx.fillRect(0, 96, W, H - 96);
+  // R3 texture: broad tone patches first (sun-worn gold and deep lush
+  // green), so the turf varies like a real lawn instead of one flat fill.
+  for (const p of groundPatches) {
+    const x = p.x * W, y = 100 + p.y * (H - 110);
+    ctx.fillStyle = p.warm ? 'rgba(190,170,80,0.10)' : 'rgba(30,70,25,0.12)';
+    ctx.beginPath(); ctx.ellipse(x, y, p.rx, p.ry, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // Dense short grass blades over the whole ground band (the beds and HUD
+  // are painted over them afterwards; blades in the open read as texture).
+  ctx.lineWidth = 1.1;
+  for (const b of grassBlades) {
+    const x = 8 + b.x * (W - 16);
+    const y = 104 + b.y * (H - 112);
+    ctx.strokeStyle = b.dark ? 'rgba(38,74,26,0.55)' : 'rgba(140,175,90,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + b.lean, y - b.h);
+    ctx.stroke();
+  }
+  // Clover drifts: tiny pale-green dots with the odd white flower.
+  for (const c of cloverDrifts) {
+    const x = 10 + c.x * (W - 20);
+    const y = 106 + c.y * (H - 116);
+    if (x > 14 && x < 866 && y > 98 && y < 640) continue; // beds paint over anyway; skip the hidden ones
+    if (x > 862 && y < 640) continue; // HUD strip
+    ctx.fillStyle = c.flower ? '#f5f0dc' : 'rgba(160,200,110,0.6)';
+    ctx.beginPath(); ctx.arc(x, y, c.r, 0, Math.PI * 2); ctx.fill();
+  }
   // Grass tufts everywhere — no empty quadrant.
   ctx.strokeStyle = 'rgba(46,90,32,0.8)';
   ctx.lineWidth = 1.4;
@@ -403,18 +469,29 @@ function drawGround(ctx, time) {
     ctx.beginPath(); ctx.ellipse(bx - 4, by, 5, 3 + flap * 2, -0.4, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(bx + 4, by, 5, 3 + flap * 2, 0.4, 0, Math.PI * 2); ctx.fill();
   }
-  // Pebbles on the stepping-stone path.
-  ctx.fillStyle = 'rgba(90,70,50,0.5)';
-  for (let i = 0; i < 12; i++) {
-    const px = 424 + ((i * 37) % 20) - 6;
-    const py = 360 + i * 22;
-    ctx.beginPath(); ctx.arc(px, py, 2 + (i % 3), 0, Math.PI * 2); ctx.fill();
-  }
+  // Stepping-stone CROSS path (R3): the full vertical path between the
+  // bed columns AND the horizontal path between the bed rows — R2's stones
+  // only existed between beds 3–4 and vanished between beds 1–2. Stones sit
+  // in the 16px gaps, centred, so they never touch a bed frame; each stone
+  // gets a shadow rim and a lit top so it reads as a real flat rock.
+  const stone = (sx, sy, rx, ry) => {
+    ctx.fillStyle = 'rgba(40,30,18,0.35)';
+    ctx.beginPath(); ctx.ellipse(sx + 1, sy + 2, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#b3a284';
+    ctx.beginPath(); ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,230,0.35)';
+    ctx.beginPath(); ctx.ellipse(sx - rx * 0.25, sy - ry * 0.3, rx * 0.5, ry * 0.4, 0, 0, Math.PI * 2); ctx.fill();
+  };
+  for (let i = 0; i < 10; i++) stone(432 + (i % 2) * 3 - 1, 128 + i * 52, 7, 5); // vertical, full height
+  for (let i = 0; i < 11; i++) stone(66 + i * 74, 360 + (i % 2) * 2 - 1, 8, 5); // horizontal, between the rows
 }
 
 function drawBed(ctx, bedIdx, state, time) {
   const b = bedRect(bedIdx);
-  // Timber frame with shadow.
+  // Timber frame with a soft two-layer drop shadow (R3): a wide faint
+  // skirt grounds the bed on the turf, then the tighter contact shadow.
+  ctx.fillStyle = 'rgba(20,30,10,0.16)';
+  roundRect(ctx, b.x - 5, b.y + 10, b.w + 10, b.h + 6, 16); ctx.fill();
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   roundRect(ctx, b.x + 4, b.y + 6, b.w, b.h, 12); ctx.fill();
   ctx.fillStyle = '#4a2f1a';
@@ -457,12 +534,53 @@ function drawBedLabel(ctx, bedIdx) {
 
 // Per-plot soil: wet soil is dark, rich and glossy; dry soil is pale, dusty
 // and cracked. The difference must read at a glance, even shrunk.
+// R3: every plot carries tilled FURROWS (a dark groove with a lit ridge
+// under it) and soil grain, so no plot is a flat rectangle of one colour.
 function drawSoilPatch(ctx, plot, plotIdx, rect) {
   const wet = plot.moisture >= 50;
   ctx.fillStyle = wet ? '#33200f' : '#8a5f38';
   roundRect(ctx, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, 6);
   ctx.fill();
+  // Furrows: four tilled rows across the plot — lit ridge, then the dark
+  // groove just below it. Clipped to the plot so ridges never spill.
+  ctx.save();
+  roundRect(ctx, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, 6);
+  ctx.clip();
+  for (let i = 0; i < 4; i++) {
+    const fy = rect.y + 16 + i * ((rect.h - 26) / 3);
+    ctx.strokeStyle = wet ? 'rgba(214,164,110,0.13)' : 'rgba(240,205,150,0.20)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(rect.x + 5, fy - 2.4);
+    ctx.quadraticCurveTo(rect.x + rect.w / 2, fy - 0.6, rect.x + rect.w - 5, fy - 2.4);
+    ctx.stroke();
+    ctx.strokeStyle = wet ? 'rgba(8,4,2,0.42)' : 'rgba(74,44,20,0.38)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(rect.x + 5, fy + 1.6);
+    ctx.quadraticCurveTo(rect.x + rect.w / 2, fy + 3.4, rect.x + rect.w - 5, fy + 1.6);
+    ctx.stroke();
+  }
+  // Soil grain: deterministic crumbs scattered over the patch.
+  const grng = mulberry(plotIdx * 31 + 7);
+  for (let i = 0; i < 16; i++) {
+    const gx = rect.x + 5 + grng() * (rect.w - 10);
+    const gy = rect.y + 5 + grng() * (rect.h - 10);
+    ctx.fillStyle = grng() < 0.5 ? 'rgba(0,0,0,0.20)' : 'rgba(255,220,170,0.14)';
+    ctx.beginPath(); ctx.arc(gx, gy, 0.8 + grng() * 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
   if (wet) {
+    // Wet sheen: a faint soft light lying flat across the top of the soil
+    // plus the pooled gloss at the base — soaked soil catches the light,
+    // dry soil never does. Kept very subtle: a stronger band read as a
+    // glass glare streak across the plot, not as wet earth.
+    ctx.save();
+    roundRect(ctx, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, 6);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(200,220,255,0.055)';
+    ctx.beginPath(); ctx.ellipse(rect.x + rect.w / 2, rect.y + 13, rect.w * 0.38, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     ctx.fillStyle = 'rgba(40,60,120,0.30)';
     ctx.beginPath(); ctx.ellipse(rect.x + rect.w / 2, rect.y + rect.h - 10, rect.w * 0.42, 7, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
@@ -544,6 +662,9 @@ function drawSunbean(ctx, cx, base, stage, sway, plot, time) {
       ctx.beginPath(); ctx.moveTo(px, py - 10); ctx.lineTo(px, py - 4); ctx.stroke();
       ctx.fillStyle = crop.fruit;
       ctx.beginPath(); ctx.ellipse(px, py + 4, 5, 11, 0, 0, Math.PI * 2); ctx.fill();
+      // R3: shaded lower half so the pod reads as a rounded solid.
+      ctx.fillStyle = 'rgba(160,105,10,0.45)';
+      ctx.beginPath(); ctx.ellipse(px, py + 9, 4.2, 5.5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(40,20,0,0.4)'; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,0.5)';
       ctx.beginPath(); ctx.arc(px - 1.5, py - 1, 1.6, 0, Math.PI * 2); ctx.fill();
@@ -629,12 +750,22 @@ function drawPepper(ctx, cx, base, stage, sway, plot, time) {
     }
   }
   if (stage === 3) {
-    // Red cones pointing up — the ember pepper's signature.
+    // Red cones pointing up — the ember pepper's signature. R3: a lit facet
+    // down the left face and a shaded right face, so each cone is a solid,
+    // not a flat triangle.
     for (let i = 0; i < 4; i++) {
       const px = cx - 18 + i * 12, py = cy - 10 + (i % 2) * 6;
       ctx.fillStyle = crop.fruit;
       ctx.beginPath();
       ctx.moveTo(px, py - 12); ctx.lineTo(px - 4.5, py + 2); ctx.lineTo(px + 4.5, py + 2);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,190,130,0.4)';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 12); ctx.lineTo(px - 4.5, py + 2); ctx.lineTo(px - 0.5, py + 2);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(90,15,0,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 12); ctx.lineTo(px + 4.5, py + 2); ctx.lineTo(px + 0.5, py + 2);
       ctx.closePath(); ctx.fill();
       ctx.strokeStyle = 'rgba(40,20,0,0.4)'; ctx.lineWidth = 1; ctx.stroke();
       ctx.strokeStyle = '#3d5a24'; ctx.lineWidth = 2;
@@ -686,6 +817,9 @@ function drawMoonmelon(ctx, cx, base, stage, time, sway, plot) {
     }
     ctx.fillStyle = crop.fruit;
     ctx.beginPath(); ctx.arc(mx, my, 13, 0, Math.PI * 2); ctx.fill();
+    // R3 shading: a darker rind crescent under the melon so it sits round.
+    ctx.fillStyle = 'rgba(70,110,40,0.4)';
+    ctx.beginPath(); ctx.ellipse(mx, my + 6, 10.5, 6.5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(40,60,20,0.5)'; ctx.lineWidth = 1; ctx.stroke();
     // Pale rind stripes.
     ctx.strokeStyle = 'rgba(220,240,180,0.8)'; ctx.lineWidth = 1.5;
@@ -707,6 +841,10 @@ function drawPlant(ctx, plot, plotIdx, rect, time) {
   const crop = CROPS[plot.crop];
   const stage = cropStage(plot);
   const sway = Math.sin(time * 0.0016 + rect.x * 0.05) * 2;
+  // R3: a soft contact shadow grounds every plant on its soil — without it
+  // the sprites float over the furrows like stickers.
+  ctx.fillStyle = plot.moisture >= 50 ? 'rgba(0,0,0,0.35)' : 'rgba(40,20,5,0.28)';
+  ctx.beginPath(); ctx.ellipse(cx, base + 3, 24 + stage * 4, 5.5, 0, 0, Math.PI * 2); ctx.fill();
 
   if (plot.wilted) {
     ctx.strokeStyle = '#8a6b3a';
@@ -795,17 +933,28 @@ function drawGardener(ctx, state, ui, time) {
   ctx.fillStyle = '#2e2018';
   roundRect(ctx, -10, -4, 10, 5, 2); ctx.fill();
   roundRect(ctx, 1, -4, 10, 5, 2); ctx.fill();
-  // Body: shirt + apron with pocket and a stitched leaf.
+  // Body: shirt + apron with pocket and a stitched leaf. R3 shading: the
+  // shirt's far side falls into shade and the apron gets a lit top edge and
+  // a shaded hem, so the figure is modelled, not flat-filled.
   ctx.fillStyle = '#7a4a3a';
   roundRect(ctx, -11, -52 + bob, 22, 34, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(30,12,6,0.28)';
+  roundRect(ctx, 3, -52 + bob, 8, 34, 4); ctx.fill();
   ctx.fillStyle = '#e8d9b0';
   roundRect(ctx, -8, -48 + bob, 16, 30, 6); ctx.fill();
+  ctx.fillStyle = 'rgba(120,90,40,0.30)';
+  roundRect(ctx, -8, -24 + bob, 16, 6, 3); ctx.fill();
+  ctx.fillStyle = 'rgba(255,252,240,0.35)';
+  roundRect(ctx, -8, -48 + bob, 16, 3, 2); ctx.fill();
   ctx.strokeStyle = '#b8a888'; ctx.lineWidth = 1;
   roundRect(ctx, -5, -34 + bob, 10, 8, 2); ctx.stroke();
   leafSprig(ctx, -4, -44 + bob, 0.7, '#4d7a2e');
   // Head: face with eyes, smile and cheeks + straw hat.
   ctx.fillStyle = '#e8b98a';
   ctx.beginPath(); ctx.arc(0, -60 + bob, 10, 0, Math.PI * 2); ctx.fill();
+  // R3: the hat brim throws a soft shadow across the top of the face.
+  ctx.fillStyle = 'rgba(120,70,30,0.30)';
+  ctx.beginPath(); ctx.ellipse(0, -64 + bob, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#2e2018';
   ctx.beginPath(); ctx.arc(-3.5, -61 + bob, 1.3, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(3.5, -61 + bob, 1.3, 0, Math.PI * 2); ctx.fill();
@@ -928,7 +1077,95 @@ function drawGardener(ctx, state, ui, time) {
   }
 }
 
+// Trader Bramble's GATE STALL (R3): a striped-awning market stall on the
+// horizon behind the top fence, drawn BEFORE the fence so the pickets cross
+// in front of its base — the stall stands outside the garden, at the gate.
+// Bramble himself stands beside his cart in the open sky, whole and
+// visible: no bed divider can pierce his head and no bush can swallow him
+// (the R2 cart-inside-plot-9 failure both panels flagged).
+function drawTraderStall(ctx) {
+  const { x: ax, y: ay } = traderStallOrigin(); // awning top-left
+  // Ground shadow on the horizon line.
+  ctx.fillStyle = 'rgba(30,40,15,0.3)';
+  ctx.beginPath(); ctx.ellipse(ax + 76, 100, 84, 5, 0, 0, Math.PI * 2); ctx.fill();
+  // Cart bed + seed sacks.
+  ctx.fillStyle = '#6b4423';
+  ctx.fillRect(ax, ay + 20, 112, 30);
+  ctx.fillStyle = '#8a5a2a';
+  ctx.fillRect(ax + 4, ay + 25, 104, 6);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = ['#c9a86a', '#a8b06a', '#b07ad8'][i];
+    ctx.beginPath(); ctx.ellipse(ax + 18 + i * 34, ay + 18, 14, 9, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // Spoked wheels down to the horizon.
+  for (const wx of [ax + 18, ax + 94]) {
+    ctx.fillStyle = '#4a2f1a';
+    ctx.beginPath(); ctx.arc(wx, ay + 58, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#c9a86a'; ctx.lineWidth = 1.5;
+    for (let s = 0; s < 4; s++) {
+      const a = (s / 4) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(wx - Math.cos(a) * 10, ay + 58 - Math.sin(a) * 10);
+      ctx.lineTo(wx + Math.cos(a) * 10, ay + 58 + Math.sin(a) * 10);
+      ctx.stroke();
+    }
+  }
+  // Awning posts.
+  ctx.fillStyle = '#4a2f1a';
+  ctx.fillRect(ax - 2, ay + 10, 4, 42);
+  ctx.fillRect(ax + 110, ay + 10, 4, 42);
+  // Awning: red-and-cream stripes with a scalloped valance.
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#b03a2a' : '#f5e9c8';
+    ctx.beginPath();
+    ctx.moveTo(ax + i * 19, ay);
+    ctx.lineTo(ax + (i + 1) * 19, ay);
+    ctx.lineTo(ax + (i + 1) * 19 + 3, ay + 13);
+    ctx.lineTo(ax + i * 19 + 3, ay + 13);
+    ctx.closePath(); ctx.fill();
+  }
+  // A warm lantern under the awning — the stall is open for business.
+  const lx = ax + 96, ly = ay + 22;
+  const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 20);
+  glow.addColorStop(0, 'rgba(255,190,90,0.5)');
+  glow.addColorStop(1, 'rgba(255,190,90,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(lx, ly, 20, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f2c230';
+  ctx.beginPath(); ctx.arc(lx, ly, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(lx, ly - 9); ctx.lineTo(lx, ly - 3.5); ctx.stroke();
+  // Bramble beside the cart: green coat, wide hat, whole figure on the
+  // horizon — feet at the same line as the wheels.
+  const tx = ax + 134;
+  ctx.fillStyle = 'rgba(30,40,15,0.3)';
+  ctx.beginPath(); ctx.ellipse(tx, 100, 15, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#4a3423';
+  roundRect(ctx, tx - 8, 84, 7, 14, 2); ctx.fill();
+  roundRect(ctx, tx + 1, 84, 7, 14, 2); ctx.fill();
+  ctx.fillStyle = '#3a5a2a';
+  roundRect(ctx, tx - 11, 40, 22, 46, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(20,40,15,0.35)';
+  roundRect(ctx, tx + 3, 40, 8, 46, 4); ctx.fill();
+  ctx.fillStyle = '#e8b98a';
+  ctx.beginPath(); ctx.arc(tx, 30, 9.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2e2018';
+  ctx.beginPath(); ctx.arc(tx - 3.5, 30, 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(tx + 3.5, 30, 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5d3a2a'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.arc(tx, 33, 3.2, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  // Beard + wide hat.
+  ctx.fillStyle = '#8a8f96';
+  ctx.beginPath(); ctx.ellipse(tx, 37, 6.5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5d3a2a';
+  ctx.beginPath(); ctx.ellipse(tx, 22, 16, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(tx, 21, 8.5, Math.PI, 0); ctx.fill();
+}
+
 function drawProps(ctx, state, ui, time) {
+  // The gate stall goes down FIRST: the fence pickets cross in front of
+  // its base, which is what puts it behind the fence, outside the garden.
+  if (state.trader) drawTraderStall(ctx);
   // Fence along the top of the garden.
   ctx.fillStyle = '#6b4423';
   for (let x = 30; x < 850; x += 46) {
@@ -945,11 +1182,14 @@ function drawProps(ctx, state, ui, time) {
   ctx.fillStyle = '#d8b64a'; ctx.beginPath(); ctx.ellipse(sx, sy - 58, 15, 4, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#8a5a2a'; ctx.fillRect(sx - 13, sy - 26, 26, 22);
   ctx.fillStyle = '#c9a227'; ctx.fillRect(sx - 13, sy - 26, 26, 4);
-  // Beehive on a post, bottom-left of the garden (above the journal strip).
-  const hx = 52, hy = 588;
-  ctx.fillStyle = '#4a2f1a'; ctx.fillRect(hx - 3, hy, 6, 24);
-  ctx.fillStyle = '#d8a83a';
+  // Beehive mounted ON the fence rail, top-left (R3): R2's hive stood at
+  // the garden's bottom-left corner, inside plot 18's rect, where it
+  // overlapped the crop in two scenes. On the rail it touches sky and
+  // fence only — never a plot.
+  const hx = 228, hy = 102;
+  ctx.fillStyle = '#4a2f1a'; ctx.fillRect(hx - 3, hy - 4, 6, 10);
   for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i === 1 ? '#c2942e' : '#d8a83a';
     ctx.beginPath(); ctx.ellipse(hx, hy - 8 - i * 11, 16 - i * 2, 7, 0, 0, Math.PI * 2); ctx.fill();
   }
   ctx.fillStyle = '#3a2a1c'; ctx.fillRect(hx - 3, hy - 12, 6, 4);
@@ -963,82 +1203,56 @@ function drawProps(ctx, state, ui, time) {
     ctx.fillRect(bx - 2, by - 3, 4, 2);
     ctx.fillStyle = '#2a2018';
   }
-  // Stepping-stone path between beds — small stones centred in the 16px
-  // gap (x 424..440), so they never sit on a bed frame or a BED label.
-  ctx.fillStyle = '#b8a888';
-  for (let i = 0; i < 5; i++) {
-    ctx.beginPath(); ctx.ellipse(432 + (i % 2) * 4 - 2, 380 + i * 52, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  // Trader Bramble's cart, parked on the empty furrow of plot 9 (see
-  // traderCartOrigin): striped awning, seed sacks, spoked wheels, and the
-  // trader himself behind it — the whole cart stays inside that one plot,
-  // so it never cuts a bed frame or covers a plant.
-  if (state.trader) {
-    const { x: cx0, y: cy0 } = traderCartOrigin();
-    // Awning: red-and-cream stripes.
-    for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#b03a2a' : '#f5e9c8';
-      ctx.beginPath();
-      ctx.moveTo(cx0 + i * 15, cy0);
-      ctx.lineTo(cx0 + (i + 1) * 15, cy0);
-      ctx.lineTo(cx0 + (i + 1) * 15 + 4, cy0 + 14);
-      ctx.lineTo(cx0 + i * 15 + 4, cy0 + 14);
-      ctx.closePath(); ctx.fill();
+  // R3: no second harvest basket on the path — the gardener already
+  // carries the harvest basket in the harvest scene, and the duplicate
+  // prop that appeared in one screenshot and vanished in the others was a
+  // panel-flagged inconsistency. The stepping stones live in drawGround.
+}
+
+// R3 atmospheric lighting, laid over the garden (never the HUD) after the
+// gardener: sunny days get a warm wash slanting from the sun's side;
+// cloudy days a flat cool diffusion; rain a blue-grey gloom PLUS the jade
+// glow of ripe moonmelons spilling onto the soaked soil around them — the
+// melons genuinely light the wet ground instead of glowing in a vacuum.
+function drawLighting(ctx, state, time) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 96, 866, 548);
+  ctx.clip();
+  if (state.weather === 'sunny') {
+    // A soft radial wash only — hard-edged light-shaft polygons read as
+    // glass streaks across the beds, so the slant is implied by the
+    // gradient's falloff from the sun's corner, never drawn as a shape.
+    const sun = ctx.createRadialGradient(1080, 30, 60, 1080, 30, 760);
+    sun.addColorStop(0, 'rgba(255,196,92,0.20)');
+    sun.addColorStop(0.55, 'rgba(255,176,80,0.07)');
+    sun.addColorStop(1, 'rgba(255,176,80,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 96, 866, 548);
+  } else if (state.weather === 'cloudy') {
+    ctx.fillStyle = 'rgba(140,160,180,0.08)';
+    ctx.fillRect(0, 96, 866, 548);
+  } else if (state.weather === 'rain') {
+    ctx.fillStyle = 'rgba(52,72,102,0.13)';
+    ctx.fillRect(0, 96, 866, 548);
+    // Jade spill: every ripe moonmelon lights the wet soil of its plot.
+    const pulse = 0.5 + 0.5 * Math.sin(time * 0.004);
+    for (let i = 0; i < state.plots.length; i++) {
+      const plot = state.plots[i];
+      if (plot.crop !== 'moonmelon' || !isMature(plot)) continue;
+      const r = plotRect(i);
+      const mx = r.x + r.w / 2 - 8, my = r.y + r.h - 38;
+      const glow = ctx.createRadialGradient(mx, my, 2, mx, my, 62);
+      glow.addColorStop(0, `rgba(150,230,140,${0.20 + pulse * 0.08})`);
+      glow.addColorStop(1, 'rgba(150,230,140,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(mx, my, 62, 0, Math.PI * 2); ctx.fill();
+      // Reflected sheen streak on the soaked soil below the melon.
+      ctx.fillStyle = `rgba(170,240,160,${0.10 + pulse * 0.05})`;
+      ctx.beginPath(); ctx.ellipse(mx, r.y + r.h - 12, 30, 5, 0, 0, Math.PI * 2); ctx.fill();
     }
-    // Cart bed + seed sacks.
-    ctx.fillStyle = '#6b4423';
-    ctx.fillRect(cx0, cy0 + 16, 78, 26);
-    ctx.fillStyle = '#8a5a2a';
-    ctx.fillRect(cx0 + 4, cy0 + 20, 70, 6);
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = ['#c9a86a', '#a8b06a', '#b07ad8'][i];
-      ctx.beginPath(); ctx.ellipse(cx0 + 14 + i * 24, cy0 + 14, 11, 8, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    // Spoked wheels.
-    for (const wx of [cx0 + 14, cx0 + 64]) {
-      ctx.fillStyle = '#4a2f1a';
-      ctx.beginPath(); ctx.arc(wx, cy0 + 48, 11, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#c9a86a'; ctx.lineWidth = 1.5;
-      for (let s = 0; s < 4; s++) {
-        const a = (s / 4) * Math.PI;
-        ctx.beginPath();
-        ctx.moveTo(wx - Math.cos(a) * 9, cy0 + 48 - Math.sin(a) * 9);
-        ctx.lineTo(wx + Math.cos(a) * 9, cy0 + 48 + Math.sin(a) * 9);
-        ctx.stroke();
-      }
-    }
-    // Trader himself: a small figure with a wide hat behind the cart.
-    ctx.fillStyle = '#3a5a2a';
-    roundRect(ctx, cx0 + 28, cy0 - 26, 20, 26, 6); ctx.fill();
-    ctx.fillStyle = '#e8b98a';
-    ctx.beginPath(); ctx.arc(cx0 + 38, cy0 - 32, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#5d3a2a';
-    ctx.beginPath(); ctx.ellipse(cx0 + 38, cy0 - 38, 14, 4, 0, 0, Math.PI * 2); ctx.fill();
   }
-  // Harvest basket + sickle on the path in the harvest scene.
-  if (ui.shot === 'harvest') {
-    const bx = 432, by = 596;
-    ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(bx, by - 8, 12, Math.PI, 0); ctx.stroke();
-    ctx.fillStyle = '#8a5a2a';
-    ctx.beginPath();
-    ctx.moveTo(bx - 22, by - 8); ctx.lineTo(bx + 22, by - 8);
-    ctx.lineTo(bx + 16, by + 12); ctx.lineTo(bx - 16, by + 12);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#5d3a2a'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(bx - 20, by - 2); ctx.lineTo(bx + 20, by - 2); ctx.stroke();
-    ctx.fillStyle = '#f2c230';
-    ctx.beginPath(); ctx.arc(bx - 8, by - 10, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#7a3fa0';
-    ctx.beginPath(); ctx.arc(bx + 4, by - 11, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#d84a1e';
-    ctx.beginPath(); ctx.arc(bx + 12, by - 8, 4, 0, Math.PI * 2); ctx.fill();
-    // Sickle leaning on the bed frame beside the basket.
-    ctx.strokeStyle = '#8a6b3a'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(bx + 26, by - 26); ctx.lineTo(bx + 30, by + 2); ctx.stroke();
-    ctx.strokeStyle = '#c8ccd2'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(bx + 30, by - 28, 9, -Math.PI * 0.2, Math.PI * 0.9); ctx.stroke();
-  }
+  ctx.restore();
 }
 
 function drawCalendar(ctx, state) {
@@ -1200,7 +1414,10 @@ function drawBelt(ctx, ui, state, time) {
   const tw = 128;
   tools.forEach((t, i) => {
     const tx = x + 14 + i * (tw + 8);
-    const active = ui.tool === t.id;
+    // R3 coherence: in the rain the Water slot is NOT shown active — the
+    // gardener is holding an umbrella, not a can, and every plot is already
+    // soaked (the R2 rain screenshot kept [1] Water lit gold).
+    const active = ui.tool === t.id && !(state.weather === 'rain' && t.id === 'water');
     ctx.fillStyle = active ? '#f2c230' : '#4a3a22';
     roundRect(ctx, tx, y + 10, tw, 44, 8); ctx.fill();
     if (active) {
@@ -1325,12 +1542,13 @@ export function draw(ctx, state, ui, fx, time) {
       ctx.setLineDash([]);
     }
   }
-  // Props after the beds, so the cart, basket and beehive sit ON the
-  // garden instead of being painted over by the bed soil.
+  // Props after the beds, so the gate stall, scarecrow and beehive sit ON
+  // the garden instead of being painted over by the bed soil.
   drawProps(ctx, state, ui, time);
   // Bed labels after the soil patches, so no corner plot covers them.
   for (let b = 0; b < 4; b++) drawBedLabel(ctx, b);
   drawGardener(ctx, state, ui, time);
+  drawLighting(ctx, state, time);
   drawCalendar(ctx, state);
   drawInventory(ctx, state);
   drawMarket(ctx, state);

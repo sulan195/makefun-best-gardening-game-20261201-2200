@@ -10,8 +10,9 @@
 //   harvest  — mid-season, ripe moonmelons + peppers glowing, coin popups
 //              anchored on the mature plots, empty furrows where beds were
 //              already picked, basket + sickle on the path.
-//   market   — overcast trader day: Trader Bramble's striped cart parked on
-//              the path, mid-growth beds, one empty furrow beside the cart.
+//   market   — overcast trader day: Trader Bramble's striped stall at the
+//              garden gate (behind the fence, outside every plot — R3),
+//              mid-growth beds, every furrow planted.
 //   rain     — late season, dense and lush, every plot wet and dark under
 //              heavy rain, most crops mature.
 // Every popup and droplet is placed from plotRect()/gardenerPos() of the
@@ -34,20 +35,20 @@ function stagedGarden(seed, plan) {
 
 // [plot, crop, ageDays, moisture]
 const PLANS = {
-  // R2 cover: a WORKED spring garden, not an empty field — 17 of 24 plots
-  // planted (71%), multi-stage (sprout → bud/flower → ripe sunbean), spread
-  // evenly so no bed reads as a hole (bed 1: 5, bed 2: 4, bed 3: 4,
-  // bed 4: 4). Ages stay ≤3 days (day 4: planted day 1 at the oldest), so
-  // the staging stays honest for the calendar.
+  // R3 cover: a WORKED spring garden, fuller than R2 — 20 of 24 plots
+  // planted (5 per bed, so no bed reads as a hole) and the staging ages
+  // raised so most plants stand at bud/flower/fruit stage instead of the
+  // seven barely-visible sprouts the R2 panel counted: only a couple of
+  // true sprouts remain, and most soil is moist-dark, not pale and parched.
   watering: [
-    [0, 'sunbean', 3.0, 70], [1, 'sunbean', 1.6, 80], [2, 'sunbean', 2.2, 60],
-    [3, 'dewberry', 3.0, 55], [4, 'dewberry', 1.0, 45],
-    [6, 'pepper', 2.4, 50], [7, 'pepper', 1.2, 35],
-    [9, 'moonmelon', 2.8, 55], [10, 'moonmelon', 1.4, 40],
-    [12, 'sunbean', 2.8, 55], [13, 'dewberry', 3.2, 70], [14, 'pepper', 1.8, 45],
-    [16, 'sunbean', 0.6, 30],
-    [18, 'pepper', 2.8, 60], [19, 'moonmelon', 2.6, 65],
-    [21, 'dewberry', 2.0, 50], [23, 'sunbean', 1.2, 40],
+    [0, 'sunbean', 3.0, 75], [1, 'sunbean', 2.2, 80], [2, 'sunbean', 2.6, 65],
+    [3, 'dewberry', 3.4, 60], [4, 'dewberry', 2.2, 50],
+    [6, 'pepper', 3.8, 55], [7, 'pepper', 2.6, 45], [8, 'pepper', 4.2, 60],
+    [9, 'moonmelon', 5.4, 60], [10, 'moonmelon', 3.4, 50],
+    [12, 'sunbean', 3.0, 60], [13, 'dewberry', 3.6, 70], [14, 'pepper', 3.0, 50],
+    [15, 'moonmelon', 4.6, 55], [16, 'sunbean', 1.8, 40],
+    [18, 'pepper', 3.8, 65], [19, 'moonmelon', 5.6, 70], [20, 'sunbean', 2.4, 55],
+    [21, 'dewberry', 3.0, 55], [23, 'sunbean', 2.0, 45],
   ],
   // Mid-season harvest: ripe beds + picked-empty furrows (14, 17, 20).
   harvest: [
@@ -59,12 +60,13 @@ const PLANS = {
     [16, 'sunbean', 1.0, 88], [18, 'pepper', 2.0, 70], [19, 'moonmelon', 6.4, 40],
     [21, 'dewberry', 4.0, 80], [22, 'pepper', 5.0, 55], [23, 'moonmelon', 1.4, 75],
   ],
-  // Trader day: mid-growth everywhere, plot 9 left empty for the cart.
+  // Trader day: mid-growth everywhere — plot 9 planted again (R3): the
+  // trader's stall stands at the gate now, so no furrow is sacrificed.
   market: [
     [0, 'sunbean', 1.6, 60], [1, 'sunbean', 2.2, 50], [2, 'sunbean', 0.4, 40],
     [3, 'dewberry', 2.8, 55], [4, 'dewberry', 1.0, 45], [5, 'dewberry', 3.6, 65],
     [6, 'pepper', 3.4, 70], [7, 'pepper', 1.2, 50], [8, 'pepper', 4.4, 60],
-    [10, 'moonmelon', 4.6, 65], [11, 'moonmelon', 2.0, 55],
+    [9, 'moonmelon', 3.4, 60], [10, 'moonmelon', 4.6, 65], [11, 'moonmelon', 2.0, 55],
     [12, 'sunbean', 2.9, 45], [13, 'dewberry', 4.0, 80], [14, 'pepper', 5.0, 55],
     [15, 'moonmelon', 5.8, 70], [16, 'sunbean', 1.0, 50], [17, 'dewberry', 0.6, 40],
     [18, 'pepper', 2.0, 65], [19, 'moonmelon', 6.4, 75], [20, 'sunbean', 2.9, 60],
@@ -123,8 +125,12 @@ export function shotState(name, seed = 1) {
       clamp: { x: r.x, y: r.y + 2, w: r.w, h: 22 },
     });
   } else if (name === 'harvest') {
-    // Harvest moment: ripe moonmelon + peppers glow, coin popups anchored
-    // on the mature plots they pay for, day 12.
+    // Harvest moment, day 12 — R3 staging: the coin popups float over the
+    // furrows that were JUST PICKED (plots 17 and 14, both empty), never
+    // over a plant still standing with its fruit and a ★ RIPE pill (the R2
+    // staging stacked +55c/+26c under RIPE pills on unpicked plants — a
+    // harvest-logic contradiction both panels caught). The gardener stands
+    // beside the fresh furrow with the basket, mid-pick.
     state.day = 12;
     state.coins = 214;
     state.harvest = { sunbean: 9, dewberry: 6, pepper: 3, moonmelon: 1 };
@@ -133,32 +139,32 @@ export function shotState(name, seed = 1) {
     state.forecast = ['sunny', 'sunny', 'cloudy'];
     state.bees = 5;
     ui.tool = 'harvest';
-    ui.hoverPlot = 11;
-    const r11 = plotRect(11); // mature moonmelon
-    const r8 = plotRect(8); // mature pepper
-    // Harvest sparkles scattered organically over the vine — never a rigid
-    // grid of dots (a panel complaint about the old 5x2 lattice).
-    const sparkJitter = [[6, 10], [30, 44], [52, 8], [76, 40], [96, 14], [18, 52], [44, 60], [70, 54], [92, 62], [34, 70]];
+    ui.hoverPlot = 17;
+    const r17 = plotRect(17); // furrow the gardener just picked (was moonmelon)
+    const r14 = plotRect(14); // furrow picked a moment earlier (was pepper)
+    // Harvest sparkles scattered organically over the fresh furrow — never
+    // a rigid grid of dots (a panel complaint about the old 5x2 lattice),
+    // and kept low in the plot so the rising drift can never carry a dot
+    // across the divider into the plot above.
+    const sparkJitter = [[6, 30], [30, 58], [52, 26], [76, 54], [96, 32], [18, 68], [44, 76], [70, 70], [92, 80], [34, 86]];
     for (let i = 0; i < sparkJitter.length; i++) {
       fx.particles.push({
         kind: 'spark',
-        x: r11.x + sparkJitter[i][0],
-        y: r11.y + sparkJitter[i][1],
+        x: r17.x + sparkJitter[i][0],
+        y: r17.y + sparkJitter[i][1],
         born: 0, life: 3000,
       });
     }
-    // Coin popups: SHORT labels as gold pills, anchored in the free strip
-    // between the ★ RIPE pill (ends plot-top +32) and the plant crown
-    // (starts ~+50), clamped inside their own plots so they can never drift
-    // onto the fence or a neighbouring plant. The crop is visible in the
-    // plot itself, so the name is dropped from the label.
+    // Coin popups: SHORT labels as gold pills over the picked furrows,
+    // clamped inside their own plots so they can never drift onto the
+    // fence or a neighbouring plant.
     fx.texts.push({
-      text: '+55c', x: r11.x + r11.w / 2, y: r11.y + 43, born: 0, life: 3000,
-      clamp: { x: r11.x, y: r11.y + 34, w: r11.w, h: 18 },
+      text: '+55c', x: r17.x + r17.w / 2, y: r17.y + 43, born: 0, life: 3000,
+      clamp: { x: r17.x, y: r17.y + 34, w: r17.w, h: 18 },
     });
     fx.texts.push({
-      text: '+26c', x: r8.x + r8.w / 2, y: r8.y + 43, born: 0, life: 3000,
-      clamp: { x: r8.x, y: r8.y + 34, w: r8.w, h: 18 },
+      text: '+26c', x: r14.x + r14.w / 2, y: r14.y + 43, born: 0, life: 3000,
+      clamp: { x: r14.x, y: r14.y + 34, w: r14.w, h: 18 },
     });
   } else if (name === 'market') {
     // Trader day: market stall + calendar prominent, day 18, trader present.
@@ -176,8 +182,7 @@ export function shotState(name, seed = 1) {
     ui.tool = 'seed-moonmelon';
     // Hover a lower-row plot so the gardener stands on the LOWER path with
     // the seed pouch — a different spot from the watering (upper path) and
-    // harvest (upper path, right bed) scenes, and clear of the trader cart
-    // parked on plot 9 above.
+    // harvest (lower path, left beds) scenes.
     ui.hoverPlot = 20;
   } else if (name === 'rain') {
     // Rainy day: wet soil glistening, rain streaks, full lush garden, day 22.
@@ -189,9 +194,10 @@ export function shotState(name, seed = 1) {
     state.forecast = ['rain', 'cloudy', 'sunny'];
     state.bees = 7;
     state.plots.forEach((p) => { if (p.crop) p.moisture = 100; });
-    // Tool stays 'water' on the belt (the selected tool), but the gardener
-    // holds an UMBRELLA in the rain — no can, no arc, no droplets: nobody
-    // waters a garden that is already soaked. (heldItem() in render.js.)
+    // Tool stays 'water' (the selected tool), but the gardener holds an
+    // UMBRELLA in the rain — no can, no arc, no droplets: nobody waters a
+    // garden that is already soaked. (heldItem() in render.js; drawBelt
+    // also leaves the Water slot unlit under rain — R3.)
     ui.tool = 'water';
     // Lower path, right bed — the fourth distinct gardener spot.
     ui.hoverPlot = 22;
@@ -208,7 +214,7 @@ export function shotState(name, seed = 1) {
   const journal2 = {
     watering: 'The soil drinks the morning water.',
     harvest: 'Moonmelons glow jade on the vine.',
-    market: "Trader Bramble's cart rattles in.",
+    market: "Trader Bramble's stall opens at the gate.",
     rain: 'Rain drums on the beds — every plot is soaked.',
   };
   state.log = [
